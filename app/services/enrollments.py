@@ -84,6 +84,11 @@ async def update_progress(
 ) -> Enrollment:
     """Update the caller's own progress, deriving status when not given explicitly."""
     enrollment = await get_own_enrollment(db, current_user, enrollment_id)
+    if enrollment.status == "dropped":
+        raise Conflict(
+            "Cannot update progress for a dropped enrollment. Re-enroll in the course first.",
+            code="enrollment_dropped",
+        )
 
     enrollment.progress_percent = progress_percent
 
@@ -266,10 +271,12 @@ serialize = _serialize
 async def is_enrolled(
     db: AsyncSession, trainee_profile_id: uuid.UUID, course_id: uuid.UUID
 ) -> bool:
+    """Return True only when the trainee has an active (non-dropped) enrollment."""
     count = await db.scalar(
         select(func.count(Enrollment.id)).where(
             Enrollment.trainee_profile_id == trainee_profile_id,
             Enrollment.course_id == course_id,
+            Enrollment.status != "dropped",
         )
     )
     return bool(count)

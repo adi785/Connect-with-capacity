@@ -65,7 +65,7 @@ class Settings(BaseSettings):
     auth_mode: str = Field(default="auto", alias="AUTH_MODE")
 
     # Emails listed here are auto-promoted to an approved admin on first sign-in.
-    # Solves the cold-start problem: without at least one, no account exists that can approve anybody else.
+    # Solves the cold-start problem: without it nobody can approve the first user.
     bootstrap_admin_emails: str = Field(default="", alias="BOOTSTRAP_ADMIN_EMAILS")
 
     # ---------- Redis / rate limiting ----------

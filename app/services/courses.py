@@ -358,6 +358,7 @@ async def get_course_detail(
                 select(func.count(Enrollment.id)).where(
                     Enrollment.trainee_profile_id == current_user.trainee_profile_id,
                     Enrollment.course_id == course.id,
+                    Enrollment.status != "dropped",
                 )
             )
         ) > 0
@@ -730,6 +731,7 @@ async def get_resource_download_url(
             select(func.count(Enrollment.id)).where(
                 Enrollment.trainee_profile_id == current_user.trainee_profile_id,
                 Enrollment.course_id == course.id,
+                Enrollment.status != "dropped",
             )
         )
         if not enrolled:

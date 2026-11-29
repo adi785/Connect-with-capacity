@@ -297,7 +297,8 @@ async def list_assessments(
         if current_user.trainee_profile_id is None:
             return [], 0
         enrolled = select(Enrollment.course_id).where(
-            Enrollment.trainee_profile_id == current_user.trainee_profile_id
+            Enrollment.trainee_profile_id == current_user.trainee_profile_id,
+            Enrollment.status != "dropped",
         )
         filters.append(Assessment.course_id.in_(enrolled))
         filters.append(Assessment.status == "published")
@@ -309,7 +310,7 @@ async def list_assessments(
     total = await db.scalar(count_q) or 0
     items = (
         await db.scalars(
-            query.order_by(Assessment.created_at.desc()).offset(offset).limit(limit)
+            query.order_by(Assessment.deadline.asc().nulls_last(), Assessment.title).offset(offset).limit(limit)
         )
     ).all()
     return [serialize_summary(a) for a in items], total
@@ -354,6 +355,7 @@ async def get_assessment_for_caller(
         select(func.count(Enrollment.id)).where(
             Enrollment.trainee_profile_id == current_user.trainee_profile_id,
             Enrollment.course_id == assessment.course_id,
+            Enrollment.status != "dropped",
         )
     )
     if not enrolled:
@@ -478,6 +480,16 @@ async def submit_attempt(
     assessment = res.scalar_one_or_none()
     if assessment is None:
         raise NotFound("Assessment not found", code="assessment_not_found")
+
+    enrolled = await db.scalar(
+        select(func.count(Enrollment.id)).where(
+            Enrollment.trainee_profile_id == current_user.trainee_profile_id,
+            Enrollment.course_id == assessment.course_id,
+            Enrollment.status != "dropped",
+        )
+    )
+    if not enrolled:
+        raise Forbidden("Enroll in the course to submit this assessment", code="not_enrolled")
 
     now = dt.datetime.now(dt.timezone.utc)
     deadline = _expires_at(attempt, assessment)
@@ -625,6 +637,7 @@ async def _issue_certificate(
         select(Enrollment).where(
             Enrollment.trainee_profile_id == current_user.trainee_profile_id,
             Enrollment.course_id == assessment.course_id,
+            Enrollment.status != "dropped",
         )
     )
     if enrollment is not None:

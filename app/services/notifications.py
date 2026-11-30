@@ -137,6 +137,16 @@ def _audience_filter(current_user: CurrentUser):
     )
 
 
+def _active_filters(current_user: CurrentUser, now: dt.datetime | None = None) -> list:
+    """Filters for published, unexpired notifications visible to the caller."""
+    ts = now or dt.datetime.now(dt.timezone.utc)
+    return [
+        _audience_filter(current_user),
+        or_(Notification.status == "published", Notification.status.is_(None)),
+        or_(Notification.expires_at.is_(None), Notification.expires_at > ts),
+    ]
+
+
 async def feed(
     db: AsyncSession,
     current_user: CurrentUser,
@@ -146,47 +156,55 @@ async def feed(
     offset: int = 0,
 ) -> dict[str, Any]:
     """The caller's published notification feed with read state and an unread count."""
-    now = dt.datetime.now(dt.timezone.utc)
-    audience = _audience_filter(current_user)
-
-    # Filter out drafts and expired items for non-admins (and admins using user feed)
-    published_filter = or_(
-        Notification.status == "published",
-        Notification.status.is_(None),
-    )
-    not_expired = or_(
-        Notification.expires_at.is_(None),
-        Notification.expires_at > now,
+    base_filter = _active_filters(current_user)
+    read_ids_sub = select(NotificationRead.notification_id).where(
+        NotificationRead.user_id == current_user.id
     )
 
-    base_filter = [audience, published_filter, not_expired]
-
-    read_rows = await db.execute(
-        select(NotificationRead.notification_id, NotificationRead.read_at).where(
-            NotificationRead.user_id == current_user.id
+    unread = (
+        await db.scalar(
+            select(func.count(Notification.id)).where(
+                *base_filter,
+                Notification.id.not_in(read_ids_sub),
+            )
         )
+    ) or 0
+
+    if unread_only:
+        total = unread
+    else:
+        total = (
+            await db.scalar(select(func.count(Notification.id)).where(*base_filter))
+        ) or 0
+
+    query = (
+        select(Notification, Profile.name)
+        .outerjoin(Profile, Profile.id == Notification.published_by)
+        .where(*base_filter)
     )
-    read_map = dict(read_rows.all())
+    if unread_only:
+        query = query.where(Notification.id.not_in(read_ids_sub))
 
-    count_q = select(func.count(Notification.id))
-    for f in base_filter:
-        count_q = count_q.where(f)
-    total = (await db.scalar(count_q)) or 0
+    rows = (
+        await db.execute(
+            query.order_by(
+                func.coalesce(Notification.published_at, Notification.created_at).desc()
+            )
+            .limit(limit)
+            .offset(offset)
+        )
+    ).all()
 
-    query = select(Notification, Profile.name).outerjoin(
-        Profile, Profile.id == Notification.published_by
-    )
-    for f in base_filter:
-        query = query.where(f)
-
-    if unread_only and read_map:
-        query = query.where(Notification.id.not_in(list(read_map.keys())))
-
-    rows = await db.execute(
-        query.order_by(
-            func.coalesce(Notification.published_at, Notification.created_at).desc()
-        ).limit(limit).offset(offset)
-    )
+    page_ids = [n.id for n, _ in rows]
+    read_map: dict[uuid.UUID, dt.datetime | None] = {}
+    if page_ids and not unread_only:
+        read_rows = await db.execute(
+            select(NotificationRead.notification_id, NotificationRead.read_at).where(
+                NotificationRead.user_id == current_user.id,
+                NotificationRead.notification_id.in_(page_ids),
+            )
+        )
+        read_map = dict(read_rows.all())
 
     items = [
         _serialize_notification(
@@ -195,12 +213,12 @@ async def feed(
             read=n.id in read_map,
             read_at=read_map.get(n.id),
         )
-        for n, publisher in rows.all()
+        for n, publisher in rows
     ]
 
     return {
         "items": items,
-        "unread_count": max(total - len(read_map), 0),
+        "unread_count": unread,
         "total": total,
     }
 
@@ -252,24 +270,19 @@ async def list_admin(
 
 
 async def unread_count(db: AsyncSession, current_user: CurrentUser) -> int:
-    now = dt.datetime.now(dt.timezone.utc)
-    audience = _audience_filter(current_user)
-    published_filter = or_(Notification.status == "published", Notification.status.is_(None))
-    not_expired = or_(Notification.expires_at.is_(None), Notification.expires_at > now)
-
-    total = (
+    """Count published, unexpired notifications in the caller's audience not yet read."""
+    base_filter = _active_filters(current_user)
+    read_ids_sub = select(NotificationRead.notification_id).where(
+        NotificationRead.user_id == current_user.id
+    )
+    return (
         await db.scalar(
-            select(func.count(Notification.id)).where(audience, published_filter, not_expired)
-        )
-    ) or 0
-    read = (
-        await db.scalar(
-            select(func.count(NotificationRead.id)).where(
-                NotificationRead.user_id == current_user.id
+            select(func.count(Notification.id)).where(
+                *base_filter,
+                Notification.id.not_in(read_ids_sub),
             )
         )
     ) or 0
-    return max(total - read, 0)
 
 
 async def mark_read(

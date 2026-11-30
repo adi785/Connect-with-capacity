@@ -268,22 +268,9 @@ async def trainee_dashboard(db: AsyncSession, current_user: CurrentUser) -> dict
 
 
 async def _unread_for(db: AsyncSession, current_user: CurrentUser) -> int:
-    from sqlalchemy import or_
+    from app.services import notifications as notifications_service
 
-    audience = or_(
-        Notification.target_role == "all",
-        Notification.target_role.is_(None),
-        Notification.target_role == current_user.role,
-    )
-    total = (await db.scalar(select(func.count(Notification.id)).where(audience))) or 0
-    read = (
-        await db.scalar(
-            select(func.count(NotificationRead.id)).where(
-                NotificationRead.user_id == current_user.id
-            )
-        )
-    ) or 0
-    return max(total - read, 0)
+    return await notifications_service.unread_count(db, current_user)
 
 
 # ------------------------------ CSV reporting ------------------------------

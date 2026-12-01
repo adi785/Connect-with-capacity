@@ -82,7 +82,8 @@ A combined local server is also available:
 npm run serve
 ```
 
-Useful endpoints include `/health` for liveness and `/health/ready` for database connectivity and required compatibility-schema readiness.
+Useful endpoints include `/health` for liveness and `/health/ready` for database connectivity
+and required compatibility-schema readiness.
 
 ## Testing
 

@@ -36,7 +36,6 @@ _READINESS_SCHEMA_CHECKS = (
 )
 
 
-
 def _assert_production_is_safe() -> None:
     """Refuse to serve production traffic with development shortcuts enabled.
 
@@ -172,7 +171,11 @@ def _register_meta_routes(app: FastAPI) -> None:
     async def health() -> dict:
         return {"status": "ok", "env": settings.env}
 
-    @app.get("/health/ready", tags=["meta"], summary="Readiness probe (checks Postgres and required schema)")
+    @app.get(
+        "/health/ready",
+        tags=["meta"],
+        summary="Readiness probe (checks Postgres and required schema)",
+    )
     @app.get("/api/v1/health/ready", tags=["meta"], summary="Readiness probe (API prefix)")
     async def ready() -> dict:
         """Returns 503 when Postgres or required compatibility columns are unavailable."""

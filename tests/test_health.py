@@ -83,3 +83,7 @@ async def test_readiness_returns_503_when_database_or_schema_is_unavailable(
         "Database unavailable or required schema incomplete"
     )
     assert connection.statements[-1] == failure_statement
+
+    # Liveness stays independent from database readiness.
+    health_response = await client.get("/health")
+    assert health_response.status_code == 200

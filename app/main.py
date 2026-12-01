@@ -27,6 +27,15 @@ logging.basicConfig(
 )
 logger = logging.getLogger("capacity_connect")
 
+# Zero-row selects validate the compatibility columns added during startup without
+# loading application data or mutating the database.
+_READINESS_SCHEMA_CHECKS = (
+    "SELECT employee_id FROM public.profiles LIMIT 0",
+    "SELECT summary, category, status, expires_at, created_at, updated_at FROM public.notifications LIMIT 0",
+    "SELECT organization, phone, experience_years FROM public.trainer_profiles LIMIT 0",
+)
+
+
 
 def _assert_production_is_safe() -> None:
     """Refuse to serve production traffic with development shortcuts enabled.
@@ -163,20 +172,22 @@ def _register_meta_routes(app: FastAPI) -> None:
     async def health() -> dict:
         return {"status": "ok", "env": settings.env}
 
-    @app.get("/health/ready", tags=["meta"], summary="Readiness probe (checks Postgres)")
+    @app.get("/health/ready", tags=["meta"], summary="Readiness probe (checks Postgres and required schema)")
     @app.get("/api/v1/health/ready", tags=["meta"], summary="Readiness probe (API prefix)")
     async def ready() -> dict:
-        """Returns 503 when the database is unreachable, so orchestrators hold traffic."""
+        """Returns 503 when Postgres or required compatibility columns are unavailable."""
         from fastapi import HTTPException, status as http_status
 
         try:
             async with engine.connect() as conn:
                 await conn.execute(text("select 1"))
+                for statement in _READINESS_SCHEMA_CHECKS:
+                    await conn.execute(text(statement))
         except Exception as exc:
             logger.error("Readiness check failed: %s", exc)
             raise HTTPException(
                 status_code=http_status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Database unavailable",
+                detail="Database unavailable or required schema incomplete",
             )
         return {"status": "ready", "database": "ok"}
 

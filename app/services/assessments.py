@@ -414,21 +414,27 @@ async def start_attempt(
         deadline = _expires_at(attempt, assessment)
         if deadline is not None and now > deadline:
             attempt.status = "expired"
-            await db.flush()
+            await db.commit()
             raise Conflict(
                 "Your previous attempt ran out of time", code="attempt_expired"
             )
     else:
-        submitted = await db.scalar(
-            select(func.count(AssessmentAttempt.id)).where(
+        existing_terminal = await db.scalar(
+            select(AssessmentAttempt.status)
+            .where(
                 AssessmentAttempt.assessment_id == assessment_id,
                 AssessmentAttempt.trainee_profile_id == current_user.trainee_profile_id,
-                AssessmentAttempt.status == "submitted",
+                AssessmentAttempt.status.in_(("submitted", "expired")),
             )
+            .limit(1)
         )
-        if submitted:
+        if existing_terminal == "submitted":
             raise Conflict(
                 "You have already submitted this assessment", code="already_submitted"
+            )
+        if existing_terminal == "expired":
+            raise Conflict(
+                "Your previous attempt ran out of time", code="attempt_expired"
             )
 
         attempt = AssessmentAttempt(
@@ -492,10 +498,21 @@ async def submit_attempt(
         raise Forbidden("Enroll in the course to submit this assessment", code="not_enrolled")
 
     now = dt.datetime.now(dt.timezone.utc)
+    if assessment.deadline is not None:
+        deadline_val = assessment.deadline
+        if deadline_val.tzinfo is None:
+            deadline_val = deadline_val.replace(tzinfo=dt.timezone.utc)
+        if now > deadline_val:
+            attempt.status = "expired"
+            await db.commit()
+            raise Conflict(
+                "The deadline for this assessment has passed", code="deadline_passed"
+            )
+
     deadline = _expires_at(attempt, assessment)
     if deadline is not None and now > deadline:
         attempt.status = "expired"
-        await db.flush()
+        await db.commit()
         raise Conflict("Your time limit has passed", code="attempt_expired")
 
     # Build the answer key in one pass over the eager-loaded questions.

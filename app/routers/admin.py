@@ -5,8 +5,6 @@ Every route here is gated by `require_admin`.
 
 from __future__ import annotations
 
-import csv
-import io
 import uuid
 from typing import Optional
 
@@ -186,25 +184,9 @@ async def export_course_report(
 ) -> Response:
     """Streamed as a CSV attachment so it can be opened directly in a spreadsheet."""
     rows = await dashboard_service.course_report_rows(db, admin)
-    headers = [
-        "course_id",
-        "title",
-        "status",
-        "enrollments",
-        "completions",
-        "completion_rate_percent",
-        "average_rating",
-        "created_at",
-    ]
-
-    buffer = io.StringIO()
-    writer = csv.DictWriter(buffer, fieldnames=headers)
-    writer.writeheader()
-    writer.writerows(rows)
-
     return Response(
-        content=buffer.getvalue(),
-        media_type="text/csv",
+        content=dashboard_service.render_course_report_csv(rows),
+        media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="course-report.csv"'},
         status_code=status.HTTP_200_OK,
     )

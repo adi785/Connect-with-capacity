@@ -7,6 +7,8 @@ query, so a trainer dashboard can never sum another trainer's enrollments.
 
 from __future__ import annotations
 
+import csv
+import io
 import uuid
 from typing import Any
 
@@ -339,3 +341,37 @@ async def course_report_rows(
             }
         )
     return rows
+
+
+COURSE_REPORT_HEADERS = (
+    "course_id",
+    "title",
+    "status",
+    "enrollments",
+    "completions",
+    "completion_rate_percent",
+    "average_rating",
+    "created_at",
+)
+
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def sanitize_csv_cell(value: Any) -> Any:
+    """Neutralize spreadsheet formula injection (OWASP CSV Injection) on string cells."""
+    if not isinstance(value, str) or not value:
+        return value
+    stripped = value.lstrip(" \t\r\n")
+    if value[0] in _FORMULA_PREFIXES or (stripped and stripped[0] in ("=", "+", "-", "@")):
+        return f"'{value}"
+    return value
+
+
+def render_course_report_csv(rows: list[dict[str, Any]]) -> str:
+    """Serialize course report rows into a formula-safe CSV string."""
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=COURSE_REPORT_HEADERS)
+    writer.writeheader()
+    for row in rows:
+        writer.writerow({k: sanitize_csv_cell(v) for k, v in row.items()})
+    return buffer.getvalue()

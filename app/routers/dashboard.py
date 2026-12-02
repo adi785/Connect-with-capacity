@@ -7,9 +7,6 @@ include another trainer's courses.
 
 from __future__ import annotations
 
-import csv
-import io
-
 from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -61,25 +58,9 @@ async def export_own_course_report(
 ) -> Response:
     """Same generator as the admin export; it scopes rows to the caller's own courses."""
     rows = await service.course_report_rows(db, current_user)
-    headers = [
-        "course_id",
-        "title",
-        "status",
-        "enrollments",
-        "completions",
-        "completion_rate_percent",
-        "average_rating",
-        "created_at",
-    ]
-
-    buffer = io.StringIO()
-    writer = csv.DictWriter(buffer, fieldnames=headers)
-    writer.writeheader()
-    writer.writerows(rows)
-
     return Response(
-        content=buffer.getvalue(),
-        media_type="text/csv",
+        content=service.render_course_report_csv(rows),
+        media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="my-course-report.csv"'},
         status_code=status.HTTP_200_OK,
     )

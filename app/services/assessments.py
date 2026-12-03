@@ -128,6 +128,21 @@ async def update_assessment(
     return assessment
 
 
+async def _assert_no_attempts(
+    db: AsyncSession, assessment_id: uuid.UUID, action: str
+) -> None:
+    attempts = await db.scalar(
+        select(func.count(AssessmentAttempt.id)).where(
+            AssessmentAttempt.assessment_id == assessment_id
+        )
+    )
+    if attempts:
+        raise Conflict(
+            f"{attempts} attempt(s) exist. Close the assessment instead of {action}.",
+            code="assessment_has_attempts",
+        )
+
+
 async def delete_assessment(
     db: AsyncSession, current_user: CurrentUser, assessment_id: uuid.UUID
 ) -> None:
@@ -137,17 +152,7 @@ async def delete_assessment(
     is the non-destructive path.
     """
     assessment = await get_editable_assessment(db, current_user, assessment_id)
-
-    attempts = await db.scalar(
-        select(func.count(AssessmentAttempt.id)).where(
-            AssessmentAttempt.assessment_id == assessment_id
-        )
-    )
-    if attempts:
-        raise Conflict(
-            f"{attempts} attempt(s) exist. Close the assessment instead of deleting it.",
-            code="assessment_has_attempts",
-        )
+    await _assert_no_attempts(db, assessment_id, "deleting it")
 
     await db.delete(assessment)
     await db.flush()
@@ -161,6 +166,7 @@ async def add_questions(
 ) -> Assessment:
     """Bulk-append questions with their options and answer key."""
     assessment = await get_editable_assessment(db, current_user, assessment_id)
+    await _assert_no_attempts(db, assessment_id, "modifying its questions")
 
     for spec in questions:
         question = Question(
@@ -189,6 +195,7 @@ async def delete_question(
     if question is None:
         raise NotFound("Question not found", code="question_not_found")
     await get_editable_assessment(db, current_user, question.assessment_id)
+    await _assert_no_attempts(db, question.assessment_id, "deleting questions")
     await db.delete(question)
     await db.flush()
 

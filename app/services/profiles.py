@@ -60,10 +60,15 @@ async def register_profile(
     """
     profile = await get_profile(db, current_user.id)
 
-    if name:
-        profile.name = name[:150]
+    if name and name.strip():
+        profile.name = name.strip()[:150]
     if email:
-        profile.email = email.lower().strip()[:150]
+        normalized_email = email.lower().strip()[:150]
+        if normalized_email != profile.email.lower():
+            raise Forbidden(
+                "Email must match your authenticated account email",
+                code="email_mismatch",
+            )
 
     # An admin (bootstrap or promoted) keeps their role; nobody self-assigns admin.
     if profile.role != "admin":
@@ -91,6 +96,7 @@ async def register_profile(
         target_id=profile.id,
         meta={"role": profile.role, "status": profile.status},
     )
+    await db.refresh(profile)
     return profile, trainee_id, trainer_id
 
 

@@ -142,6 +142,11 @@ async def get_or_create_profile(db: AsyncSession, token: VerifiedToken) -> Profi
 
     if profile is not None:
         if profile.firebase_uid != token.uid:
+            if not (token.email and token.email_verified):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="This email is already registered to a different account",
+                )
             profile.firebase_uid = token.uid
             await db.flush()
         if settings.resolved_auth_mode == "dev" and token.raw_claims.get("role"):
@@ -174,6 +179,11 @@ async def get_or_create_profile(db: AsyncSession, token: VerifiedToken) -> Profi
         )
         if existing is not None:
             if existing.firebase_uid != token.uid:
+                if not (token.email and token.email_verified):
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="This email is already registered to a different account",
+                    )
                 existing.firebase_uid = token.uid
                 await db.flush()
             await promote_bootstrap_admin(existing)

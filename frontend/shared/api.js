@@ -80,17 +80,37 @@
     }
 
     var contentType = response.headers.get("content-type") || "";
-    var body = contentType.indexOf("application/json") !== -1
-      ? await response.json()
-      : await response.text();
+    var rawText = response.status === 204 ? "" : await response.text();
+    var body = null;
+    if (rawText) {
+      if (contentType.indexOf("application/json") !== -1) {
+        try {
+          body = JSON.parse(rawText);
+        } catch (_parseErr) {
+          body = rawText;
+        }
+      } else {
+        body = rawText;
+      }
+    }
+
+    if (response.status === 401) {
+      cachedToken = null;
+      cachedTokenExpiry = 0;
+    }
 
     if (!response.ok) {
-      var message = body && typeof body === "object" && body.detail
-        ? body.detail
-        : "API request failed (" + response.status + ").";
+      var errObj = body && typeof body === "object" && body.error && typeof body.error === "object"
+        ? body.error
+        : null;
+      var message = (errObj && errObj.message)
+        || (body && typeof body === "object" && body.detail)
+        || "API request failed (" + response.status + ").";
       var error = new Error(String(message));
       error.status = response.status;
       error.body = body;
+      if (errObj && errObj.code) error.code = String(errObj.code);
+      if (errObj && errObj.details) error.details = errObj.details;
       throw error;
     }
 

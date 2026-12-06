@@ -157,11 +157,12 @@ async def update_profile(
 ) -> Profile:
     """Update the caller's own core profile. Role and status are admin-only."""
     profile = await get_profile(db, current_user.id)
-    if name is not None:
-        profile.name = name[:150]
+    if name is not None and name.strip():
+        profile.name = name.strip()[:150]
     if mfa_enabled is not None:
         profile.mfa_enabled = mfa_enabled
     await db.flush()
+    await db.refresh(profile)
     return profile
 
 
@@ -206,6 +207,7 @@ async def update_trainee_profile(
         if field in data:
             setattr(profile, field, data[field])
     await db.flush()
+    await db.refresh(profile)
     return profile
 
 

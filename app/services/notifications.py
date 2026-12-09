@@ -288,9 +288,14 @@ async def unread_count(db: AsyncSession, current_user: CurrentUser) -> int:
 async def mark_read(
     db: AsyncSession, current_user: CurrentUser, notification_id: uuid.UUID
 ) -> None:
-    """Mark one notification read for the caller (idempotent)."""
-    notification = await db.get(Notification, notification_id)
-    if notification is None:
+    """Mark one visible, active notification read for the caller (idempotent)."""
+    visible_id = await db.scalar(
+        select(Notification.id).where(
+            Notification.id == notification_id,
+            *_active_filters(current_user),
+        )
+    )
+    if visible_id is None:
         raise NotFound("Notification not found", code="notification_not_found")
 
     existing = await db.scalar(

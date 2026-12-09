@@ -123,3 +123,71 @@ async def test_unread_only_feed_returns_filtered_total(client: AsyncClient):
     item_ids = {item["id"] for item in data["items"]}
     assert a2_id in item_ids
     assert a1_id not in item_ids
+
+
+@pytest.mark.asyncio
+async def test_mark_read_rejects_hidden_unpublished_expired_or_other_role_notifications(
+    client: AsyncClient,
+):
+    # 1. Draft notification
+    draft_res = await client.post(
+        "/api/v1/notifications",
+        headers=ADMIN_HEADERS,
+        json={"title": "Secret Draft", "targetRole": "all", "status": "draft"},
+    )
+    assert draft_res.status_code == 201
+    draft_id = draft_res.json()["id"]
+
+    # 2. Archived notification
+    arch_res = await client.post(
+        "/api/v1/notifications",
+        headers=ADMIN_HEADERS,
+        json={"title": "Archived Item", "targetRole": "all", "status": "archived"},
+    )
+    assert arch_res.status_code == 201
+    arch_id = arch_res.json()["id"]
+
+    # 3. Expired notification
+    past = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=1)).isoformat()
+    exp_res = await client.post(
+        "/api/v1/notifications",
+        headers=ADMIN_HEADERS,
+        json={"title": "Expired Item", "targetRole": "all", "status": "published", "expiresAt": past},
+    )
+    assert exp_res.status_code == 201
+    exp_id = exp_res.json()["id"]
+
+    # 4. Trainer-only notification
+    trainer_res = await client.post(
+        "/api/v1/notifications",
+        headers=ADMIN_HEADERS,
+        json={"title": "Trainer Only", "targetRole": "trainer", "status": "published"},
+    )
+    assert trainer_res.status_code == 201
+    trainer_id = trainer_res.json()["id"]
+
+    # None of these should be markable as read by a trainee
+    for hidden_id in (draft_id, arch_id, exp_id, trainer_id):
+        res = await client.post(f"/api/v1/notifications/{hidden_id}/read", headers=TRAINEE_HEADERS)
+        assert res.status_code == 404
+        assert res.json()["error"]["code"] == "notification_not_found"
+
+    # Publishing the draft later must still appear unread for the trainee
+    # (confirming no NotificationRead row was created on the rejected call)
+    before = (await client.get("/api/v1/notifications/unread-count", headers=TRAINEE_HEADERS)).json()["unread_count"]
+    pub_res = await client.patch(
+        f"/api/v1/notifications/{draft_id}",
+        headers=ADMIN_HEADERS,
+        json={"status": "published"},
+    )
+    assert pub_res.status_code == 200
+    after = (await client.get("/api/v1/notifications/unread-count", headers=TRAINEE_HEADERS)).json()["unread_count"]
+    assert after == before + 1
+
+    # Now marking the published notification read succeeds and is idempotent
+    ok1 = await client.post(f"/api/v1/notifications/{draft_id}/read", headers=TRAINEE_HEADERS)
+    assert ok1.status_code == 200
+    ok2 = await client.post(f"/api/v1/notifications/{draft_id}/read", headers=TRAINEE_HEADERS)
+    assert ok2.status_code == 200
+    final_count = (await client.get("/api/v1/notifications/unread-count", headers=TRAINEE_HEADERS)).json()["unread_count"]
+    assert final_count == before

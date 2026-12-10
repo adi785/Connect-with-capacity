@@ -135,6 +135,9 @@ class EnrollmentResponse(ResponseModel):
     trainee_email: Optional[str] = None
 
 
+EnrollmentProgressStatus = Literal["enrolled", "in_progress", "completed"]
+
+
 class EnrollmentProgressUpdate(APIModel):
     progress_percent: int = Field(ge=0, le=100)
-    status: Optional[EnrollmentStatus] = None
+    status: Optional[EnrollmentProgressStatus] = None

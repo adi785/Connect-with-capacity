@@ -14,7 +14,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import Conflict, Forbidden, NotFound
+from app.core.errors import BadRequest, Conflict, Forbidden, NotFound
 from app.db.models import Course, Enrollment, Profile, TraineeProfile
 from app.deps import CurrentUser
 from app.services import audit, courses as course_service
@@ -90,14 +90,32 @@ async def update_progress(
             code="enrollment_dropped",
         )
 
+    if status == "dropped":
+        raise BadRequest(
+            "Use the drop endpoint to drop an enrollment.",
+            code="use_drop_endpoint",
+        )
+    if status == "completed" and progress_percent < 100:
+        raise BadRequest(
+            "Cannot mark enrollment completed with progress below 100%.",
+            code="invalid_enrollment_status",
+        )
+    if status is not None and status != "completed" and progress_percent >= 100:
+        raise BadRequest(
+            "Enrollment status must be completed when progress reaches 100%.",
+            code="invalid_enrollment_status",
+        )
+
     enrollment.progress_percent = progress_percent
 
     if status is not None:
         enrollment.status = status
     elif progress_percent >= 100:
         enrollment.status = "completed"
-    elif progress_percent > 0 and enrollment.status == "enrolled":
+    elif progress_percent > 0:
         enrollment.status = "in_progress"
+    else:
+        enrollment.status = "enrolled"
 
     if enrollment.status == "completed" and enrollment.completed_at is None:
         enrollment.completed_at = dt.datetime.now(dt.timezone.utc)

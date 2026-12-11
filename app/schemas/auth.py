@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import uuid
 from typing import Literal, Optional
+from urllib.parse import urlsplit
 
 from pydantic import EmailStr, Field, field_validator
 
@@ -128,11 +129,25 @@ class SkillResponse(ResponseModel):
     proficiency_level: ProficiencyLevel
 
 
+def _validate_http_url(v: Optional[str]) -> Optional[str]:
+    if v is None:
+        return None
+    cleaned = v.strip()
+    if not cleaned:
+        return None
+    parsed = urlsplit(cleaned)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+        raise ValueError("URL must be a valid http:// or https:// URL")
+    return cleaned
+
+
 class CertificateCreate(APIModel):
     title: str = Field(min_length=1, max_length=200)
     issuing_body: Optional[str] = Field(default=None, max_length=200)
     issue_date: Optional[dt.date] = None
     file_url: Optional[str] = Field(default=None, max_length=500)
+
+    _check_file_url = field_validator("file_url")(_validate_http_url)
 
 
 class CertificateResponse(ResponseModel):
@@ -147,6 +162,8 @@ class TraineeProfileUpdate(APIModel):
     headline: Optional[str] = Field(default=None, max_length=200)
     bio: Optional[str] = None
     profile_photo_url: Optional[str] = Field(default=None, max_length=500)
+
+    _check_profile_photo_url = field_validator("profile_photo_url")(_validate_http_url)
 
 
 class TraineeProfileResponse(ResponseModel):
@@ -181,6 +198,8 @@ class TrainerProfileUpdate(APIModel):
     phone: Optional[str] = Field(default=None, max_length=50)
     experience_years: Optional[int] = Field(default=None, ge=0, le=100)
     profile_photo_url: Optional[str] = Field(default=None, max_length=500)
+
+    _check_profile_photo_url = field_validator("profile_photo_url")(_validate_http_url)
 
 
 class TrainerProfileResponse(ResponseModel):

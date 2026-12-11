@@ -182,6 +182,7 @@ async def upsert_competency(
             "source": source,
         },
     )
+    await db.refresh(row)
     return row
 
 

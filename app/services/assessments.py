@@ -690,11 +690,21 @@ async def get_attempt_result(
     Readable by the owning trainee, the course owner, or an admin. The key is only
     ever revealed for an attempt in a terminal state.
     """
-    attempt = await db.get(AssessmentAttempt, attempt_id)
+    attempt = await db.scalar(
+        select(AssessmentAttempt)
+        .where(AssessmentAttempt.id == attempt_id)
+        .options(selectinload(AssessmentAttempt.answers))
+        .execution_options(populate_existing=True)
+    )
     if attempt is None:
         raise NotFound("Attempt not found", code="attempt_not_found")
 
-    assessment = await db.get(Assessment, attempt.assessment_id)
+    assessment = await db.scalar(
+        select(Assessment)
+        .where(Assessment.id == attempt.assessment_id)
+        .options(selectinload(Assessment.questions).selectinload(Question.options))
+        .execution_options(populate_existing=True)
+    )
     if assessment is None:
         raise NotFound("Attempt not found", code="attempt_not_found")
 

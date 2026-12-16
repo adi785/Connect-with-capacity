@@ -121,8 +121,17 @@ async def get_or_create_profile(db: AsyncSession, token: VerifiedToken) -> Profi
     email = (token.email or f"{token.uid}@unknown.local").lower().strip()
     is_bootstrap_admin = email in settings.admin_emails
 
-    initial_role = "admin" if is_bootstrap_admin else token.raw_claims.get("role", "trainee")
-    initial_status = "approved" if (is_bootstrap_admin or token.raw_claims.get("status") == "approved") else "pending"
+    claims = token.raw_claims or {}
+    if is_bootstrap_admin:
+        initial_role = "admin"
+        initial_status = "approved"
+    elif settings.resolved_auth_mode == "dev":
+        dev_role = claims.get("role")
+        initial_role = dev_role if dev_role in ("trainee", "trainer", "admin") else "trainee"
+        initial_status = "approved" if claims.get("status") == "approved" else "pending"
+    else:
+        initial_role = "trainee"
+        initial_status = "pending"
 
     async def promote_bootstrap_admin(profile: Profile) -> None:
         """Apply the trusted bootstrap allowlist after any auth-triggered profile insert."""

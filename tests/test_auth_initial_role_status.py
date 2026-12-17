@@ -91,3 +91,35 @@ async def test_dev_mode_allows_valid_fixture_roles_and_rejects_invalid_role(monk
     bad_profile = await get_or_create_profile(db2, bad_role_token)
     assert bad_profile.role == "trainee"
     assert bad_profile.status == "pending"
+
+
+@pytest.mark.asyncio
+async def test_dev_mode_ignores_invalid_role_for_existing_profile(monkeypatch):
+    monkeypatch.setattr("app.deps.settings.auth_mode", "dev")
+    monkeypatch.setattr("app.deps.settings.env", "development")
+    monkeypatch.setattr("app.deps.settings.bootstrap_admin_emails", "")
+
+    existing = SimpleNamespace(firebase_uid="dev-bad-1", role="trainee", status="pending")
+    db, added = _mock_db()
+    db.scalar = AsyncMock(return_value=existing)
+    token = VerifiedToken(
+        uid="dev-bad-1",
+        email="badrole@test.gov.in",
+        name="Bad Role",
+        raw_claims={"role": "authenticated", "status": "approved"},
+    )
+    profile = await get_or_create_profile(db, token)
+    assert profile is existing
+    assert profile.role == "trainee"
+    assert profile.status == "pending"
+    assert added == []
+
+    trainer_token = VerifiedToken(
+        uid="dev-bad-1",
+        email="badrole@test.gov.in",
+        name="Bad Role",
+        raw_claims={"role": "trainer", "status": "approved"},
+    )
+    profile = await get_or_create_profile(db, trainer_token)
+    assert profile.role == "trainer"
+    assert profile.status == "approved"

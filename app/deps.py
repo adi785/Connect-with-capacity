@@ -158,9 +158,9 @@ async def get_or_create_profile(db: AsyncSession, token: VerifiedToken) -> Profi
                 )
             profile.firebase_uid = token.uid
             await db.flush()
-        if settings.resolved_auth_mode == "dev" and claims.get("role") in ("trainee", "trainer", "admin"):
-            profile.role = claims["role"]
-            profile.status = claims.get("status", "approved")
+        if settings.resolved_auth_mode == "dev" and token.raw_claims.get("role"):
+            profile.role = token.raw_claims["role"]
+            profile.status = token.raw_claims.get("status", "approved")
             await db.flush()
         await promote_bootstrap_admin(profile)
         return profile

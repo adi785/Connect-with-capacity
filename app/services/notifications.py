@@ -101,8 +101,11 @@ async def update_notification(
     prev_status = getattr(notification, "status", "published")
     new_status = data.get("status")
 
-    for field in ("type", "title", "summary", "body", "category", "target_role", "status", "expires_at"):
+    for field in ("type", "title", "target_role", "status"):
         if field in data and data[field] is not None:
+            setattr(notification, field, data[field])
+    for field in ("summary", "body", "category", "expires_at"):
+        if field in data:
             setattr(notification, field, data[field])
 
     now = dt.datetime.now(dt.timezone.utc)
@@ -320,18 +323,12 @@ async def mark_read(
 async def mark_all_read(db: AsyncSession, current_user: CurrentUser) -> int:
     """Mark every notification currently addressed to the caller as read."""
     now = dt.datetime.now(dt.timezone.utc)
-    audience = _audience_filter(current_user)
-    published_filter = or_(Notification.status == "published", Notification.status.is_(None))
-    not_expired = or_(Notification.expires_at.is_(None), Notification.expires_at > now)
-
     already = select(NotificationRead.notification_id).where(
         NotificationRead.user_id == current_user.id
     )
     rows = await db.scalars(
         select(Notification.id).where(
-            audience,
-            published_filter,
-            not_expired,
+            *_active_filters(current_user, now),
             Notification.id.not_in(already),
         )
     )

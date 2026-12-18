@@ -191,3 +191,51 @@ async def test_mark_read_rejects_hidden_unpublished_expired_or_other_role_notifi
     assert ok2.status_code == 200
     final_count = (await client.get("/api/v1/notifications/unread-count", headers=TRAINEE_HEADERS)).json()["unread_count"]
     assert final_count == before
+
+
+@pytest.mark.asyncio
+async def test_update_notification_clears_nullable_fields_and_preserves_omitted(
+    client: AsyncClient,
+):
+    future = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=7)).isoformat()
+    created = await client.post(
+        "/api/v1/notifications",
+        headers=ADMIN_HEADERS,
+        json={
+            "title": "Nullable Fields Notice",
+            "summary": "Initial summary",
+            "body": "Initial body",
+            "category": "policy",
+            "targetRole": "trainee",
+            "status": "published",
+            "expiresAt": future,
+        },
+    )
+    assert created.status_code == 201
+    notif_id = created.json()["id"]
+    assert created.json()["expires_at"] is not None
+
+    # Clear expiresAt and summary explicitly while leaving body and category omitted
+    cleared = await client.patch(
+        f"/api/v1/notifications/{notif_id}",
+        headers=ADMIN_HEADERS,
+        json={"expiresAt": None, "summary": None},
+    )
+    assert cleared.status_code == 200
+    body = cleared.json()
+    assert body["expires_at"] is None
+    assert body["summary"] is None
+    assert body["body"] == "Initial body"
+    assert body["category"] == "policy"
+
+    # Clear remaining nullable fields; passing null for non-nullable title leaves it intact
+    cleared_rest = await client.patch(
+        f"/api/v1/notifications/{notif_id}",
+        headers=ADMIN_HEADERS,
+        json={"body": None, "category": None, "title": None},
+    )
+    assert cleared_rest.status_code == 200
+    body2 = cleared_rest.json()
+    assert body2["body"] is None
+    assert body2["category"] is None
+    assert body2["title"] == "Nullable Fields Notice"

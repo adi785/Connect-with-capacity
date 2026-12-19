@@ -13,6 +13,7 @@ is the single place that decision is made.
 from __future__ import annotations
 
 import uuid
+from urllib.parse import urlsplit
 from typing import Any
 
 from sqlalchemy import Select, func, inspect as sa_inspect, or_, select
@@ -675,14 +676,18 @@ async def create_link_resource(
     module = await get_editable_module(db, current_user, module_id)
     if current_user.trainer_profile_id is None:
         raise Conflict("A trainer profile is required", code="trainer_profile_missing")
-    if not url.startswith(("http://", "https://")):
-        raise BadRequest("Link must start with http:// or https://", code="invalid_url")
+    cleaned_url = url.strip()
+    parsed = urlsplit(cleaned_url)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+        raise BadRequest(
+            "Link must be a valid http:// or https:// URL", code="invalid_url"
+        )
 
     resource = LearningResource(
         course_module_id=module.id,
         type="link",
         title=title,
-        file_url=url,
+        file_url=cleaned_url,
         uploaded_by=current_user.trainer_profile_id,
     )
     db.add(resource)
